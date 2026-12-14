@@ -1,0 +1,71 @@
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: cleanup
+spec:
+  workspaces:
+    - name: source
+  steps:
+    - name: remove
+      image: alpine:3
+      env:
+        - name: WORKSPACE_SOURCE_PATH
+          value: $(workspaces.source.path)
+      workingDir: $(workspaces.source.path)
+      securityContext:
+        runAsNonRoot: false
+        runAsUser: 0
+      script: |
+        #!/usr/bin/env sh
+        set -eu
+        echo "Removing all files from ${WORKSPACE_SOURCE_PATH} ..."
+        if [ -d "${WORKSPACE_SOURCE_PATH}" ] ; then
+          rm -rf "${WORKSPACE_SOURCE_PATH:?}"/* 2>/dev/null || true
+          rm -rf "${WORKSPACE_SOURCE_PATH:?}"/.[!.]* 2>/dev/null || true
+          rm -rf "${WORKSPACE_SOURCE_PATH:?}"/..?* 2>/dev/null || true
+        fi
+        echo "Workspace cleaned."
+---
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: eslint
+spec:
+  workspaces:
+    - name: source
+  params:
+    - name: args
+      description: Extra arguments for eslint
+      type: string
+      default: "."
+  steps:
+    - name: lint
+      image: node:20-slim
+      workingDir: $(workspaces.source.path)
+      script: |
+        #!/bin/bash
+        set -e
+        npm ci
+        npx eslint $(params.args) --max-warnings=0
+---
+apiVersion: tekton.dev/v1beta1
+kind: Task
+metadata:
+  name: jest-test
+spec:
+  workspaces:
+    - name: source
+  params:
+    - name: args
+      description: Extra arguments for jest
+      type: string
+      default: "--runInBand"
+  steps:
+    - name: jest
+      image: node:20-slim
+      workingDir: $(workspaces.source.path)
+      script: |
+        #!/bin/bash
+        set -e
+        npm ci
+        npx jest $(params.args)
